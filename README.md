@@ -1,6 +1,6 @@
 # bridge-mcp-server
 
-> Cross-platform intelligence bridge — correlate Ignition SCADA tags with Studio 5000 PLC logic end-to-end.
+> An MCP server that matches Ignition tags to the Studio 5000 logic behind them.
 
 [![PyPI](https://img.shields.io/pypi/v/bridge-mcp-server.svg)](https://pypi.org/project/bridge-mcp-server/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -8,9 +8,7 @@
 [![MCP](https://img.shields.io/badge/protocol-MCP-green.svg)](https://modelcontextprotocol.io/)
 
 > [!NOTE]
-> **This connector is early community tooling from [Nodeblue](https://www.nodeblue.ai).** The complete system is [**Nexus**](https://www.nodeblue.ai/nexus), our industrial intelligence platform — these repos are just its connector layers.
->
-> Nexus reads and reasons over your entire operation: PLC logic, SCADA systems, live controller data, documentation, fault history, and MES/ERP records. It works across vendors — Rockwell, Siemens, Ignition, the CODESYS family, and 500+ more brands through PLCopen. It diagnoses faults on the running line, holds a persistent memory of the operation, and answers in plain English, cited to the source.
+> Built by [Nodeblue](https://www.nodeblue.ai), an independent applied research lab. [Nexus](https://www.nodeblue.ai/nexus), our research system for understanding control systems, was first built on these connectors.
 
 ### The Nodeblue open-source connectors
 
@@ -26,17 +24,17 @@
 
 `bridge-mcp-server` connects [ignition-mcp-server](https://github.com/Nodeblue-AI/ignition-mcp-server) and [studio5000-mcp-server](https://github.com/Nodeblue-AI/studio5000-mcp-server) via the [Model Context Protocol](https://modelcontextprotocol.io/). It gives AI agents the ability to:
 
-- **Correlate** — build a full tag-by-tag map between an Ignition SCADA project and a Studio 5000 L5X PLC export
-- **Trace** — follow a single tag end-to-end from Ignition config → OPC item path → L5X tag → every rung of PLC logic that references it
-- **Find gaps** — identify commissioning mismatches: Ignition OPC tags with no PLC counterpart, and L5X tags with no Ignition reference
+- **Correlate**: build a full tag-by-tag map between an Ignition SCADA project and a Studio 5000 L5X PLC export
+- **Trace**: follow a single tag end-to-end from Ignition config → OPC item path → L5X tag → every rung of PLC logic that references it
+- **Find gaps**: identify commissioning mismatches: Ignition OPC tags with no PLC counterpart, and L5X tags with no Ignition reference
 
 It maps Ignition OPC tag paths to L5X tag names using convention-based normalization (with optional explicit mapping file override), then leverages the Studio 5000 cross-reference engine to find every line of PLC logic that references the matched tag.
 
 ## Why This Exists
 
-Ignition and Studio 5000 are the two most common platforms in North American industrial automation, and they almost always exist together — yet there's no tooling that connects them. Commissioning engineers manually cross-reference tag databases in spreadsheets. This server automates that.
+The SCADA project and the PLC program describe the same equipment, but they are separate files with separate tag names. We wanted to find out how much of the link between them can be recovered from the files alone.
 
-Built and maintained by [Nodeblue](https://www.nodeblue.ai). These connectors are early community tooling from our work on [Nexus](https://www.nodeblue.ai/nexus), where this capability ships production-grade — alongside cross-vendor correlation, live fault diagnosis, and a persistent memory of the operation.
+For tags that follow common OPC path conventions, the match is straightforward. Aliased or renamed tags need a mapping file. Once a tag is matched, the server returns the rungs and lines that use it.
 
 ---
 
@@ -60,7 +58,7 @@ pip install -e .
 
 ## Quick Start
 
-### stdio (local — kiro-cli, Claude Desktop, Claude Code)
+### stdio (local)
 
 ```bash
 bridge-mcp-server
@@ -76,9 +74,29 @@ bridge-mcp-server --transport sse --port 8082
 
 ## Configuration
 
-### kiro-cli
+Install the package first, then add it to the tool you use.
 
-Add to your `~/.kiro/settings.json`:
+### Claude Code
+
+```bash
+claude mcp add bridge -- bridge-mcp-server
+```
+
+### Codex
+
+```bash
+codex mcp add bridge -- bridge-mcp-server
+```
+
+### Grok Build
+
+```bash
+grok mcp add bridge -- bridge-mcp-server
+```
+
+### Cursor and Claude Desktop
+
+Add to `~/.cursor/mcp.json` for Cursor, or `claude_desktop_config.json` for Claude Desktop:
 
 ```json
 {
@@ -91,24 +109,27 @@ Add to your `~/.kiro/settings.json`:
 }
 ```
 
-### Claude Desktop
+### VS Code (GitHub Copilot)
 
-Add to your Claude Desktop MCP config:
+Add to `.vscode/mcp.json` in your workspace:
 
 ```json
 {
-  "mcpServers": {
+  "servers": {
     "bridge": {
+      "type": "stdio",
       "command": "bridge-mcp-server",
       "args": []
     }
   }
 }
 ```
+
+Any other client that supports MCP over stdio can run the `bridge-mcp-server` command directly.
 
 ### SSE (remote)
 
-Start the server on your engineering workstation:
+Start the server on your engineering workstation. It has no login of its own, so keep it on a network you trust:
 
 ```bash
 bridge-mcp-server --transport sse --host 0.0.0.0 --port 8082
@@ -135,7 +156,7 @@ Returns:
 {
   "matched": [
     {
-      "ignitionPath": "Conveyors/Line1/Running",
+      "ignitionPath": "Pumps/P101/Running",
       "opcItemPath": "ns=1;s=[PLC]Motor_1.Running",
       "l5xTag": "Motor_1",
       "l5xMember": "Motor_1.Running",
@@ -180,6 +201,8 @@ The bridge uses convention-based mapping by default:
 | `[PLC]Program:MainProgram.StartPB` | `Program:MainProgram.StartPB` |
 | `Motor_1.Running` | `Motor_1.Running` (passthrough) |
 
+Matching works on OPC tags and stops at the base tag, so it will tell you if `Motor_1` is missing but not if `Motor_1.Speed` is.
+
 For complex setups (aliased tags, scaled values), provide a JSON mapping file:
 
 ```json
@@ -203,20 +226,18 @@ Agent calls: correlate_projects("/projects/MyPlant", "/plc/MainPLC.l5x")
 ```
 
 ### Alarm root-cause analysis
-> "The Conveyors/Line1/Running tag is triggering an alarm in Ignition. What PLC logic drives it?"
+> "Pumps/P101/Faulted just went into alarm in Ignition. What does it do in the PLC?"
 
 ```
-Agent calls: trace_tag("/projects/MyPlant", "/plc/MainPLC.l5x", "Running")
+Agent calls: trace_tag("/projects/MyPlant", "/plc/MainPLC.l5x", "Pumps/P101/Faulted")
 
-Agent: The Ignition tag Conveyors/Line1/Running maps to PLC tag Motor_1.Running
-via OPC path ns=1;s=[SampleController]Motor_1.Running.
-
-Motor_1 is a Motor_UDT instance. Motor_1.Running is referenced in:
-- MainProgram/MainRoutine rung 1: Motor_Control AOI call
-- MainProgram/MainRoutine rung 2: Fault detection branch
+Agent: That tag is Motor_1.Faulted in the PLC, via OPC path
+ns=1;s=[SampleController]Motor_1.Faulted. It's used in three places:
+- MainProgram/MainRoutine rung 1: passed into the Motor_Control AOI
+- MainProgram/MainRoutine rung 2: turns on FaultActive
 - MainProgram/FaultHandler line 1: IF Motor_1.Faulted THEN...
 
-The Motor_Control AOI sets Running from MotorFeedback (rung 4).
+Start with rung 2. A fault on Motor_1 or Motor_2 sets FaultActive there.
 ```
 
 ### Commissioning gap analysis
@@ -244,29 +265,15 @@ Agent calls: find_unmapped_tags("/projects/MyPlant", "/plc/MainPLC.l5x")
 - [x] PyPI publication (`pip install bridge-mcp-server`)
 - [ ] Bug fixes and OPC path-convention edge cases from real projects — [issues welcome](https://github.com/Nodeblue-AI/bridge-mcp-server/issues)
 
-This connector is feature-complete for its scope: **one Ignition project against one L5X export**. Development beyond that scope happens in Nexus.
+OPC paths vary between sites. If yours don't match, please open an issue with an example.
 
 ---
 
-## This Connector vs. Nexus
+## Where This Fits
 
-The connector is the access layer. [Nexus](https://www.nodeblue.ai/nexus) is the intelligence that sits on top of it — and of every other connector — as one system.
+This connector compares one Ignition project with one L5X export. It doesn't handle several PLCs at once, and it doesn't read live values.
 
-| Capability | This connector | Nexus |
-|---|:---:|:---:|
-| Correlate one Ignition project with one L5X export | ✅ | ✅ |
-| Trace a single tag from SCADA to PLC logic | ✅ | ✅ |
-| Commissioning gap detection | ✅ | ✅ |
-| Multi-PLC / whole-plant correlation | — | ✅ |
-| Alarm pipeline → PLC trigger-logic tracing | — | ✅ |
-| Cross-vendor: Siemens, CODESYS family (500+ brands), OPC UA | — | ✅ |
-| Live fault diagnosis on the running line (root-cause, cited) | — | ✅ |
-| Knowledge layer: your manuals, SFS/DOO docs, fault history — searchable, linked to logic | — | ✅ |
-| Persistent memory of the operation across sessions | — | ✅ |
-| Fleet scale: auto-discovery, whole-plant inventory, monitoring, alarming | — | ✅ |
-| Local LLM / air-gapped deployment | — | ✅ |
-
-If you're evaluating this connector for more than one PLC, [talk to us about Nexus](https://www.nodeblue.ai/nexus).
+The larger question we're working on is whether a machine can understand a control system as a whole, across vendors, and cite where each answer came from. That work is [Nexus](https://www.nodeblue.ai/nexus), and it's ongoing. You can read more about [the research](https://www.nodeblue.ai/research), and we're glad to [compare notes](https://www.nodeblue.ai/contact).
 
 ---
 
@@ -284,7 +291,7 @@ pytest tests/ -v
 
 ```
 src/bridge_mcp_server/
-├── __init__.py       # v0.4.0
+├── __init__.py
 ├── __main__.py       # CLI entry point (stdio/SSE)
 ├── server.py         # FastMCP with 4 tools (ping + 3 correlation tools)
 └── correlator.py     # OPC path normalizer + correlation engine
@@ -297,10 +304,10 @@ tests/
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE).
 
 ---
 
 <p align="center">
-  <i>Built by <a href="https://www.nodeblue.ai">Nodeblue</a>. Early community tooling behind <a href="https://www.nodeblue.ai/nexus">Nexus</a> — the industrial intelligence system that reads your operation and answers, cited to the source.</i>
+  <i>Built by <a href="https://www.nodeblue.ai">Nodeblue</a>, the lab behind <a href="https://www.nodeblue.ai/nexus">Nexus</a>.</i>
 </p>
