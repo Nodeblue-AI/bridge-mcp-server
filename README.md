@@ -3,11 +3,10 @@
 > An MCP server that matches Ignition tags to the Studio 5000 logic behind them.
 
 [![PyPI](https://img.shields.io/pypi/v/bridge-mcp-server.svg)](https://pypi.org/project/bridge-mcp-server/)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/Nodeblue-AI/bridge-mcp-server/blob/main/LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
 [![MCP](https://img.shields.io/badge/protocol-MCP-green.svg)](https://modelcontextprotocol.io/)
 
-> [!NOTE]
 > Built by [Nodeblue](https://www.nodeblue.ai), an independent applied research lab. [Nexus](https://www.nodeblue.ai/nexus), our research system for understanding control systems, was first built on these connectors.
 
 ### The Nodeblue open-source connectors
@@ -144,7 +143,7 @@ Connect from any MCP client using the SSE URL: `http://<host>:8082/sse`
 ### `ping`
 Health check. Returns `"pong"`.
 
-### `correlate_projects(ignition_path, l5x_path, mapping_file?)`
+### `correlate_projects(ignition_path, l5x_path, mapping_file?, tags_file?)`
 Build a full correlation map between an Ignition project and an L5X PLC project.
 
 ```
@@ -172,7 +171,7 @@ Returns:
 }
 ```
 
-### `trace_tag(ignition_path, l5x_path, tag_name, mapping_file?)`
+### `trace_tag(ignition_path, l5x_path, tag_name, mapping_file?, tags_file?)`
 Deep end-to-end trace of a single tag from SCADA to PLC logic.
 
 ```
@@ -181,12 +180,22 @@ trace_tag("/path/to/ignition-project", "/path/to/plc.l5x", "Running")
 
 Returns the complete signal chain: Ignition tag config → OPC item path → L5X tag details → every rung/line of PLC logic that references it.
 
-### `find_unmapped_tags(ignition_path, l5x_path, mapping_file?)`
+### `find_unmapped_tags(ignition_path, l5x_path, mapping_file?, tags_file?)`
 Identify commissioning gaps — tags that exist on one side but not the other.
 
 ```
 find_unmapped_tags("/path/to/ignition-project", "/path/to/plc.l5x")
 ```
+
+---
+
+## Exporting Tags
+
+Ignition keeps tags on the gateway, so a project export doesn't include them. The bridge needs a separate tag export to have anything to match.
+
+In the Designer's Tag Browser, open **More Options** and choose **Export Tags** to get a JSON file ([Ignition docs](https://www.docs.inductiveautomation.com/docs/8.1/platform/tags/exporting-and-importing-tags)). Then either pass it as `tags_file`, or save it next to the project as `tags.json` or `<project>-tags.json` and it will be found automatically.
+
+Tags inside a UDT instance are matched only if the export contains a full OPC path for them. Paths that depend on a UDT parameter are counted in `stats.unresolvedUdtPaths` but not matched yet.
 
 ---
 
@@ -257,8 +266,10 @@ Agent calls: find_unmapped_tags("/projects/MyPlant", "/plc/MainPLC.l5x")
 - [x] `find_unmapped_tags` — commissioning gap detection
 - [x] Convention-based OPC path → L5X tag name normalization
 - [x] Optional JSON mapping file for explicit overrides
-- [x] Correlation index caching per project pair
 - [x] stdio and SSE transport support
+
+### v0.5: Separate Tag Exports ✅
+- [x] `tags_file` on all three tools
 
 ### Maintenance
 - [ ] Mapping file auto-generation from correlation results (contributions welcome)
@@ -304,7 +315,7 @@ tests/
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+MIT, see [LICENSE](https://github.com/Nodeblue-AI/bridge-mcp-server/blob/main/LICENSE).
 
 ---
 

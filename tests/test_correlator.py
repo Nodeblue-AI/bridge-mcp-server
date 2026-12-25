@@ -14,7 +14,6 @@ from bridge_mcp_server.correlator import (
     normalize_opc_path,
     resolve_tag,
     trace_tag,
-    _correlation_cache,
 )
 from ignition_mcp_server.project_source import open_project
 from studio5000_mcp_server.l5x_parser import load_l5x
@@ -28,7 +27,6 @@ L5X_FIXTURE = Path(__file__).parent / "../../studio5000-mcp-server/tests/fixture
 def _clear_caches():
     open_project.cache_clear()
     load_l5x.cache_clear()
-    _correlation_cache.clear()
 
 
 # ── OPC Path Normalization ──────────────────────────────────
@@ -114,11 +112,6 @@ class TestCorrelation:
         result = build_correlation(ign, l5x)
         s = result["stats"]
         assert s["matched"] + s["ignitionOnly"] == s["totalIgnitionOpc"]
-
-    def test_caching(self, ign, l5x):
-        r1 = build_correlation(ign, l5x)
-        r2 = build_correlation(ign, l5x)
-        assert r1 is r2
 
 
 # ── Trace Tag ───────────────────────────────────────────────
@@ -217,3 +210,65 @@ class TestServerIntegration:
         from bridge_mcp_server.server import trace_tag as trace_tool
         result = json.loads(trace_tool(str(IGN_FIXTURE), "/nonexistent.l5x", "Running"))
         assert "error" in result
+
+
+# ── Separate Tag Exports ────────────────────────────────────
+
+
+def _opc(name, path):
+    return {"name": name, "tagType": "AtomicTag", "valueSource": "opc", "opcItemPath": path}
+
+
+def _export(speed_path="ns=1;s=[PLC]Motor_1.Running"):
+    bound = {"bindType": "parameter", "binding": "ns=1;s=[PLC]{Motor}.Running"}
+    return {"tags": [
+        {"name": "Pumps", "tagType": "Folder", "tags": [
+            _opc("P101", speed_path),
+            {"name": "P102", "tagType": "UdtInstance", "tags": [_opc("Running", bound)]},
+        ]},
+        {"name": "_types_", "tagType": "Folder", "tags": [
+            {"name": "Pump", "tagType": "UdtType", "tags": [
+                _opc("Running", bound), _opc("Fixed", "ns=1;s=[PLC]Motor_2.Running")]},
+        ]},
+    ]}
+
+
+class TestSeparateTagExport:
+    @pytest.fixture
+    def project(self, tmp_path):
+        root = tmp_path / "Plant"
+        root.mkdir()
+        (root / "project.json").write_text("{}")
+        return root
+
+    def test_tools_explain_missing_tags(self, project):
+        from bridge_mcp_server import server
+        for call in (
+            lambda: server.correlate_projects(str(project), str(L5X_FIXTURE)),
+            lambda: server.trace_tag(str(project), str(L5X_FIXTURE), "P101"),
+            lambda: server.find_unmapped_tags(str(project), str(L5X_FIXTURE)),
+        ):
+            assert "tags_file" in json.loads(call())["error"]
+
+    def test_tools_use_explicit_file(self, project, tmp_path):
+        from bridge_mcp_server import server
+        f = tmp_path / "export.json"
+        f.write_text(json.dumps(_export()))
+        args = (str(project), str(L5X_FIXTURE))
+        corr = json.loads(server.correlate_projects(*args, tags_file=str(f)))
+        assert [m["ignitionPath"] for m in corr["matched"]] == ["Pumps/P101"]
+        assert corr["stats"]["unresolvedUdtPaths"] == 1
+        trace = json.loads(server.trace_tag(*args, "Pumps/P101", tags_file=str(f)))
+        assert trace["l5xTag"]["name"] == "Motor_1" and trace["plcReferences"]
+        unmapped = json.loads(server.find_unmapped_tags(*args, tags_file=str(f)))
+        assert "Motor_1" not in {t["name"] for t in unmapped["l5xUnmapped"]}
+        assert unmapped["stats"]["unresolvedUdtPaths"] == 1
+
+    def test_changed_export_is_not_stale(self, project):
+        f = project.parent / "tags.json"
+        l5x = load_l5x(str(L5X_FIXTURE))
+        f.write_text(json.dumps(_export()))
+        assert build_correlation(open_project(str(project)), l5x)["stats"]["matched"] == 1
+        f.write_text(json.dumps(_export("ns=1;s=[PLC]Missing_Tag")))
+        stats = build_correlation(open_project(str(project)), l5x)["stats"]
+        assert (stats["matched"], stats["ignitionOnly"]) == (0, 1)

@@ -6,6 +6,7 @@ import json
 
 from fastmcp import FastMCP
 
+from ignition_mcp_server.parsers.tags import NO_TAGS_MESSAGE, has_tags
 from ignition_mcp_server.project_source import open_project
 from studio5000_mcp_server.l5x_parser import load_l5x
 
@@ -22,7 +23,7 @@ def _error(msg: str) -> str:
 
 
 mcp = FastMCP(
-    "Project Automate Bridge",
+    "Bridge MCP Server",
     instructions=(
         "This server correlates Ignition SCADA projects with Studio 5000 L5X PLC projects. "
         "It maps Ignition OPC tags to their corresponding PLC tags and traces signals "
@@ -40,7 +41,9 @@ def ping() -> str:
 
 
 @mcp.tool
-def correlate_projects(ignition_path: str, l5x_path: str, mapping_file: str = "") -> str:
+def correlate_projects(
+    ignition_path: str, l5x_path: str, mapping_file: str = "", tags_file: str = ""
+) -> str:
     """Build a full correlation map between an Ignition project and an L5X PLC project.
 
     Walks all Ignition OPC tags, maps each to its L5X counterpart via OPC item path
@@ -50,12 +53,16 @@ def correlate_projects(ignition_path: str, l5x_path: str, mapping_file: str = ""
         ignition_path: Path to Ignition project directory or .zip export.
         l5x_path: Path to Studio 5000 .l5x file.
         mapping_file: Optional JSON file with explicit tag mappings (overrides convention).
+        tags_file: Optional Tag Browser JSON export. Ignition project exports don't include tags, so
+            pass this unless a tags.json is saved next to the project.
     """
     try:
         ign = open_project(ignition_path)
+        if not has_tags(ign, tags_file):
+            return _error(NO_TAGS_MESSAGE)
         l5x = load_l5x(l5x_path)
         mapping = load_mapping(mapping_file) if mapping_file else None
-        result = build_correlation(ign, l5x, mapping)
+        result = build_correlation(ign, l5x, mapping, tags_file)
         return json.dumps(result, indent=2)
     except FileNotFoundError as e:
         return _error(str(e))
@@ -64,7 +71,9 @@ def correlate_projects(ignition_path: str, l5x_path: str, mapping_file: str = ""
 
 
 @mcp.tool
-def trace_tag(ignition_path: str, l5x_path: str, tag_name: str, mapping_file: str = "") -> str:
+def trace_tag(
+    ignition_path: str, l5x_path: str, tag_name: str, mapping_file: str = "", tags_file: str = ""
+) -> str:
     """Trace a single tag end-to-end: Ignition config → OPC path → L5X tag → PLC logic.
 
     Returns the complete signal chain showing where the tag is defined in Ignition,
@@ -73,14 +82,18 @@ def trace_tag(ignition_path: str, l5x_path: str, tag_name: str, mapping_file: st
     Args:
         ignition_path: Path to Ignition project directory or .zip export.
         l5x_path: Path to Studio 5000 .l5x file.
-        tag_name: Ignition tag name to trace (e.g. "Running", "Conveyors/Line1/Speed").
+        tag_name: Ignition tag name to trace (e.g. "Running", "Pumps/P101/Speed").
         mapping_file: Optional JSON file with explicit tag mappings.
+        tags_file: Optional Tag Browser JSON export. Ignition project exports don't include tags, so
+            pass this unless a tags.json is saved next to the project.
     """
     try:
         ign = open_project(ignition_path)
+        if not has_tags(ign, tags_file):
+            return _error(NO_TAGS_MESSAGE)
         l5x = load_l5x(l5x_path)
         mapping = load_mapping(mapping_file) if mapping_file else None
-        result = _trace_tag(ign, l5x, tag_name, mapping)
+        result = _trace_tag(ign, l5x, tag_name, mapping, tags_file)
         return json.dumps(result, indent=2)
     except FileNotFoundError as e:
         return _error(str(e))
@@ -89,7 +102,9 @@ def trace_tag(ignition_path: str, l5x_path: str, tag_name: str, mapping_file: st
 
 
 @mcp.tool
-def find_unmapped_tags(ignition_path: str, l5x_path: str, mapping_file: str = "") -> str:
+def find_unmapped_tags(
+    ignition_path: str, l5x_path: str, mapping_file: str = "", tags_file: str = ""
+) -> str:
     """Find tags that exist on one side but not the other — commissioning gap analysis.
 
     Returns Ignition OPC tags with no L5X match and L5X tags with no Ignition reference.
@@ -98,12 +113,16 @@ def find_unmapped_tags(ignition_path: str, l5x_path: str, mapping_file: str = ""
         ignition_path: Path to Ignition project directory or .zip export.
         l5x_path: Path to Studio 5000 .l5x file.
         mapping_file: Optional JSON file with explicit tag mappings.
+        tags_file: Optional Tag Browser JSON export. Ignition project exports don't include tags, so
+            pass this unless a tags.json is saved next to the project.
     """
     try:
         ign = open_project(ignition_path)
+        if not has_tags(ign, tags_file):
+            return _error(NO_TAGS_MESSAGE)
         l5x = load_l5x(l5x_path)
         mapping = load_mapping(mapping_file) if mapping_file else None
-        result = find_unmapped(ign, l5x, mapping)
+        result = find_unmapped(ign, l5x, mapping, tags_file)
         return json.dumps(result, indent=2)
     except FileNotFoundError as e:
         return _error(str(e))

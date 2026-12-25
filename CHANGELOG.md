@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.5.0] - 2026-12-25
+
+### Added
+- **`tags_file` on all three tools**: Ignition project exports don't include tags, so nothing matched for a normal export. Pass a Tag Browser JSON export, or save it next to the project as `tags.json`, `<project>-tags.json`, or `<project>_tags.json`.
+- `stats.unresolvedUdtPaths` counts UDT members whose OPC path depends on a parameter. They can't be matched yet and were previously not reported.
+
+### Changed
+- The tools explain how to export tags when there are none to read.
+- Requires `ignition-mcp-server` 0.6.0 and `studio5000-mcp-server` 0.4.2 or later.
+- README rewritten, with setup for Claude Code, Codex, Grok Build, Cursor, Claude Desktop, and VS Code.
+
+### Fixed
+- Results no longer go stale when either project or the tag export changes.
+- UDT definitions are no longer treated as live tags.
+
 ## [0.4.0] - 2026-04-12
 
 ### Added
